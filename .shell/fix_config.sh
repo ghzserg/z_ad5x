@@ -328,6 +328,25 @@ fix_config()
     [ -f ${MOD_CONF}/mod_data/extra_plugins.moonraker.conf ] || echo "" >${MOD_CONF}/mod_data/extra_plugins.moonraker.conf
     grep -q extra_plugins.moonraker.conf ${MOD_CONF}/mod_data/extra_plugins.moonraker.conf && echo "" >${MOD_CONF}/mod_data/extra_plugins.moonraker.conf
 
+    # Рекомендации доступны сразу после установки; отключённые обновления не включаем повторно.
+    if ! grep -Eq '^[[:space:]]*#?[[:space:]]*\[update_manager recommend\][[:space:]]*$' \
+        ${MOD_CONF}/moonraker.conf \
+        ${MOD_CONF}/mod/moonraker.conf \
+        ${MOD_CONF}/mod_data/plugins.moonraker.conf \
+        ${MOD_CONF}/mod_data/user.moonraker.conf \
+        ${MOD_CONF}/mod_data/extra_plugins.moonraker.conf 2>/dev/null; then
+        cat >>${MOD_CONF}/mod_data/extra_plugins.moonraker.conf <<'EOF'
+
+[update_manager recommend]
+type: git_repo
+channel: stable
+path: /root/printer_data/config/mod_data/plugins/recommend
+origin: https://github.com/ghzserg/recommend.git
+is_system_service: False
+primary_branch: main
+EOF
+    fi
+
     [ -d ${MOD_CONF}/mod_data/plugins ] || mkdir -p ${MOD_CONF}/mod_data/plugins
     [ -f ${MOD_CONF}/mod_data/variables.cfg ] || echo "[Variables]" >${MOD_CONF}/mod_data/variables.cfg
 
