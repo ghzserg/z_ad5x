@@ -591,7 +591,12 @@ unset LD_PRELOAD
     if [ ${C5PRO} -eq 1 ]; then
         check_link ${KLIPPER_DIR}/klippy/extras/zmod_color.py /usr/data/zmod/zmod/.shell/zmod_color.py
         check_link ${KLIPPER_DIR}/klippy/extras/zmod_afc.py /usr/data/zmod/zmod/.shell/zmod_afc.py
-        cat /usr/data/zmod/zmod/.shell/klipper/${VER_FF}_virtual_sdcard.py >${KLIPPER_DIR}/klippy/extras/virtual_sdcard.py
+        VSD_SOURCE="/usr/data/zmod/zmod/.shell/klipper/${VER_FF}_virtual_sdcard.py"
+        if [ -f "$VSD_SOURCE" ] && [ -s "$VSD_SOURCE" ] && [ -r "$VSD_SOURCE" ]; then
+            cat "$VSD_SOURCE" >"${KLIPPER_DIR}/klippy/extras/virtual_sdcard.py"
+        else
+            echo "Z-Mod: virtual_sdcard source missing or empty: $VSD_SOURCE" >&2
+        fi
         grep -q "M400" ${KLIPPER_DIR}/klippy/extras/filament_switch_sensor.py && sed -i "s/M400//" ${KLIPPER_DIR}/klippy/extras/filament_switch_sensor.py
     fi
     if [ ${AD5X} -eq 1 ]; then
