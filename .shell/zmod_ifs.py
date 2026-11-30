@@ -707,7 +707,6 @@ class zmod_ifs:
                 self.gcode.run_script_from_command("RESUME")
                 return
         self.gcode.run_script_from_command("_PRINT_HEAD INFO=0")
-        self.gcode.run_script_from_command("RESUME")
 
     # Извлечь пруток из IFS
     def cmd_REMOVE_PRUTOK_IFS(self, gcmd):
