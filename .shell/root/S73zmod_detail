@@ -12,7 +12,7 @@ if [ ${AD5X} -ne 1 ] || grep -q "display_off = 1" /opt/config/mod_data/variables
 fi
 
 start() {
-    start-stop-daemon -S -b -m -p $PID_FILE --exec /usr/data/zmod/zmod/.shell/root/zmod_detail.py -- "${ZLANG}"
+    start-stop-daemon -S -b -m -p $PID_FILE --exec /usr/data/zmod/zmod/.shell/root/zmod_detail -- "${ZLANG}"
 }
 
 stop() {
