@@ -1067,8 +1067,8 @@ class zmod_color:
 
             if silent == 0:
                 gcmd.respond_raw("// action:prompt_button_group_end")
-                gcmd.respond_raw(f"// action:prompt_footer_button Ok|RESPOND TYPE=command MSG=action:prompt_end")
                 gcmd.respond_raw(f"// action:prompt_footer_button {self._t('reset_colors')}|RESET_ZCOLOR")
+                gcmd.respond_raw(f"// action:prompt_footer_button Ok|RESPOND TYPE=command MSG=action:prompt_end")
                 gcmd.respond_raw("// action:prompt_show")
         else:
             gcmd.respond_raw(self._t('no_response', json.dumps(response_data)))
