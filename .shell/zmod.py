@@ -48,6 +48,9 @@ class zmod:
         self.gcode.register_command('SDCARD_PRINT_FILE_MF', self.cmd_SDCARD_PRINT_FILE_MF)
         self.gcode.register_command('ZEXCLUDE_MF', self.cmd_ZEXCLUDE_MF)
 
+        if self.ff5m:
+            self.gcode.register_command('T0', lambda gcmd: None)
+
         self.printer.register_event_handler("klippy:ready", self._handle_ready)
 
     def _handle_ready(self):
