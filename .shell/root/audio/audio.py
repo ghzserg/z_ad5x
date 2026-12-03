@@ -19,10 +19,13 @@ class PWMAudio5X:
         self.max_level = 300
         self.active_level = 1
 
-        self.prescale = 6
+        # set_wc takes high/low in PWM counter ticks, 16 bits each (libhardware2 pwm_set_wc packs
+        # (high << 16) | (low & 0xffff)). Counter clock = 384 MHz / prescale (measured on AD5X:
+        # 64.0 MHz with prescale 6). Prescale 48 -> 8 MHz: ~82 Hz .. several kHz fit in 16 bits.
+        self.prescale = 48
         self.level = 100
 
-        self.period = 1_000_000_000
+        self.tick_hz = 384_000_000 / self.prescale
         self.chast = 3
 
         self.enabled = False
@@ -66,23 +69,23 @@ class PWMAudio5X:
             print(f"Ошибка отключения PWM: {e}")
 
     def set(self, frequency):
-        """Установка частоты через расчет high/low для set_wc"""
+        """Установка частоты: high/low в тиках счётчика PWM (16 бит каждый)"""
         if frequency <= 0:
             return
+        ticks = self.tick_hz / frequency
+        high = min(0xFFFF, max(1, round(ticks * (self.chast - 1) / self.chast)))
+        low = min(0xFFFF, max(1, round(ticks / self.chast)))
+        cmd = ["/usr/data/config/mod_data/cmd_pwm", "set_wc", self.gpio, str(high), str(low)]
         try:
-            # Рассчитываем период в наносекундах
-            period_ns = self.period / frequency
-            # Делим на 3 части: high=2 части, low=1 часть (duty cycle 66.6%)
-            # Делим на 2 части: high=1 часть, low=1 часть (duty cycle 50%)
-            part = period_ns / self.chast
-            high = round(part * (self.chast-1))
-            low = round(part)
-            # Вызов set_wc
-            subprocess.run([
-                "/usr/data/config/mod_data/cmd_pwm", "set_wc", self.gpio, str(int(high)), str(int(low))
-            ], check=True)
-        except subprocess.CalledProcessError as e:
-            print(f"Ошибка установки частоты: {e}")
+            subprocess.run(cmd, check=True)
+        except subprocess.CalledProcessError:
+            # The first set_wc of a run sometimes exits with 255; after enable_channels it is accepted.
+            try:
+                subprocess.run(["/usr/data/config/mod_data/cmd_pwm", "enable_channels", self.gpio], check=True)
+                self.enabled = True
+                subprocess.run(cmd, check=True)
+            except subprocess.CalledProcessError as e:
+                print(f"Ошибка установки частоты: {e}")
 
 class PWMAudio:
     chip = 0
