@@ -57,6 +57,7 @@
     "type": "web",
     "repo": "ghzserg/zmod_spaghetti",
     "path": "/srv/spaghetti",
+    "post_update_gcode": "_SPAGHETTI_RESTART",
     "check_files": ["spaghetti-standard", "standard.param", "standard.bin"],
     "incompatible": [],
     "printers": ["FF5M", "AD5X", "C5PRO"]
