@@ -59,7 +59,7 @@
     "path": "/srv/spaghetti",
     "check_files": ["spaghetti-standard", "standard.param", "standard.bin"],
     "incompatible": [],
-    "printers": ["AD5X", "C5PRO"]
+    "printers": ["FF5M", "AD5X", "C5PRO"]
   },
   "nopoop": {
     "url": "https://github.com/ghzserg/nopoop.git", "branch": "master",
