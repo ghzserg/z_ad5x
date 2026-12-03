@@ -8,6 +8,9 @@ set -x
 start_moonraker() {
     /usr/data/zmod/zmod/.shell/root/S65moonraker start
     /usr/data/zmod/zmod/.shell/root/S70httpd start
+    if [ ${C5PRO} -eq 1 ] || [ ${AD5X} -eq 1 ]; then
+        /usr/data/zmod/zmod/.shell/root/S99spaghetti start
+    fi
 }
 
 start_klipper() {
@@ -122,6 +125,9 @@ prepare_chroot()
     check_link /etc/init.d/S98zssh /usr/data/zmod/zmod/.shell/S98zssh
     [ -L /etc/init.d/S98camera ] && rm -f /etc/init.d/S98camera
     check_link /etc/init.d/S99camera /usr/data/zmod/zmod/.shell/root/S99camera
+    if [ ${C5PRO} -eq 1 ] || [ ${AD5X} -eq 1 ]; then
+        check_link /etc/init.d/S99spaghetti /usr/data/zmod/zmod/.shell/root/S99spaghetti
+    fi
     check_link /etc/init.d/S60klipper /usr/data/zmod/zmod/.shell/root/S60klipper
     check_link /bin/ping /usr/data/zmod/zmod/.shell/root/ping
 
