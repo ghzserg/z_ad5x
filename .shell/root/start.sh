@@ -333,6 +333,14 @@ if [ ${AD5M} -eq 1 ]; then
     fi
 fi
 
+# Возвращаем Spaghetti — только AD5X и Creator 5/Pro
+if [ ${C5PRO} -eq 1 ] || [ ${AD5X} -eq 1 ]; then
+    [ -d /srv/spaghetti/ ] || mkdir -p /srv/spaghetti/
+    if [ ! -f /srv/spaghetti/release_info.json ]; then
+        echo '{"project_name":"zmod_spaghetti","project_owner":"ghzserg","version":"v0.0.1","asset_name":"spaghetti-mips-x2600.zip"}' >/srv/spaghetti/release_info.json
+    fi
+fi
+
 # Создаем каталоги под плагины
 update_plugins /opt/config/moonraker.conf
 update_plugins /opt/config/mod_data/extra_plugins.moonraker.conf
