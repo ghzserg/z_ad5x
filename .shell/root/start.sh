@@ -8,6 +8,9 @@ set -x
 start_moonraker() {
     /usr/data/zmod/zmod/.shell/root/S65moonraker start
     /usr/data/zmod/zmod/.shell/root/S70httpd start
+    if [ ${C5PRO} -eq 1 ] || [ ${AD5X} -eq 1 ]; then
+        /usr/data/zmod/zmod/.shell/root/S99spaghetti start
+    fi
 }
 
 start_klipper() {
@@ -122,6 +125,9 @@ prepare_chroot()
     check_link /etc/init.d/S98zssh /usr/data/zmod/zmod/.shell/S98zssh
     [ -L /etc/init.d/S98camera ] && rm -f /etc/init.d/S98camera
     check_link /etc/init.d/S99camera /usr/data/zmod/zmod/.shell/root/S99camera
+    if [ ${C5PRO} -eq 1 ] || [ ${AD5X} -eq 1 ]; then
+        check_link /etc/init.d/S99spaghetti /usr/data/zmod/zmod/.shell/root/S99spaghetti
+    fi
     check_link /etc/init.d/S60klipper /usr/data/zmod/zmod/.shell/root/S60klipper
     check_link /bin/ping /usr/data/zmod/zmod/.shell/root/ping
 
@@ -324,6 +330,14 @@ if [ ${AD5M} -eq 1 ]; then
     [ -d /srv/rivet/ ] || mkdir -p /srv/rivet/
     if ! [ -f /srv/rivet/release_info.json ]; then
         echo '{"project_name":"rivet","project_owner":"lDOCI","version":"v0.0.1","asset_name":"rivet-ad5m.zip"}' >/srv/rivet/release_info.json
+    fi
+fi
+
+# Возвращаем Spaghetti — только AD5X и Creator 5/Pro
+if [ ${C5PRO} -eq 1 ] || [ ${AD5X} -eq 1 ]; then
+    [ -d /srv/spaghetti/ ] || mkdir -p /srv/spaghetti/
+    if [ ! -f /srv/spaghetti/release_info.json ]; then
+        echo '{"project_name":"zmod_spaghetti","project_owner":"ghzserg","version":"v0.0.1","asset_name":"spaghetti-mips-x2600.zip"}' >/srv/spaghetti/release_info.json
     fi
 fi
 

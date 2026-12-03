@@ -53,6 +53,14 @@
     "incompatible": [],
     "printers": ["FF5M"]
   },
+  "spaghetti": {
+    "type": "web",
+    "repo": "ghzserg/zmod_spaghetti",
+    "path": "/srv/spaghetti",
+    "check_files": ["spaghetti-standard", "standard.param", "standard.bin"],
+    "incompatible": [],
+    "printers": ["AD5X", "C5PRO"]
+  },
   "nopoop": {
     "url": "https://github.com/ghzserg/nopoop.git", "branch": "master",
     "incompatible": ["lesswaste", "bambufy"],
