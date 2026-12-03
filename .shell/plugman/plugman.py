@@ -214,6 +214,8 @@ def new_block(name, p):
     if p.get("type") == "web":
         b = [f"[update_manager {name}]", "type: web", "channel: stable",
              f"repo: {p['repo']}", f"path: {p['path']}"]
+        if p.get("post_update_gcode"):
+            b.append(f"post_update_gcode: {p['post_update_gcode']}")
         pf = p.get("persistent_files")
         if pf:
             b += ["persistent_files:"] + [f"    {f}" for f in ([pf] if isinstance(pf, str) else pf)]
@@ -354,6 +356,19 @@ def toggle_updates(printer, name):
     menu(printer)
 
 def apply(printer):
+    # Добавляем отсутствующий хук и в ранее созданные активные секции.
+    lines = conf_lines()
+    changed = False
+    for name, p in my_plugins(printer).items():
+        hook = p.get("post_update_gcode")
+        block = find_block(lines, name, False)
+        if hook and block:
+            i, j = block
+            if not any(re.match(r"^\s*post_update_gcode\s*[:=]", l, re.I) for l in lines[i + 1:j]):
+                lines.insert(j, f"post_update_gcode: {hook}")
+                changed = True
+    if changed:
+        conf_save(lines)
     gcode('RESPOND TYPE=command MSG="action:prompt_end"')
     api("POST", "/server/restart")
 
