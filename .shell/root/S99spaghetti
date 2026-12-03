@@ -1,0 +1,5 @@
+#!/bin/sh
+# (C) 2026 ghzserg https://github.com/ghzserg/zmod
+BIN=/srv/spaghetti/spaghetti-standard
+[ -x "$BIN" ] || exit 0
+exec "$BIN" "$@"
