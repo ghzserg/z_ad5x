@@ -171,8 +171,8 @@ prepare_chroot()
 
     [ -L /etc/init.d/S35tslib ] && rm -f /etc/init.d/S35tslib
 
-    [ -L /usr/lib/python3.12/site-packages/mido ] || ln -s /usr/data/zmod/zmod/.shell/root/mido/ /usr/lib/python3.12/site-packages/
-    [ -L /usr/lib/python3.12/site-packages/mido-1.3.3.dist-info ] || ln -s /usr/data/zmod/zmod/.shell/root/mido-1.3.3.dist-info/ /usr/lib/python3.12/site-packages/
+    check_link /usr/lib/python3.12/site-packages/mido /usr/data/zmod/zmod/.shell/root/mido/
+    check_link /usr/lib/python3.12/site-packages/mido-1.3.3.dist-info /usr/data/zmod/zmod/.shell/root/mido-1.3.3.dist-info/
     if [ ${AD5M} -eq 1 ]; then
         [ -L /root/klipper-env/lib/python3.12/site-packages/numpy ] || ln -s /usr/lib/python3.12/site-packages/numpy /root/klipper-env/lib/python3.12/site-packages/
     fi
