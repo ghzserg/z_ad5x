@@ -3,6 +3,24 @@
 
 source /usr/data/zmod/zmod/.shell/0.sh
 
+if [ "$2" = "Disable" ]; then
+    if [ "${ZLANG}" != 'ru' ]; then
+        echo "Disable plugin $1"
+    else
+        echo "Выключаю плагин $1"
+    fi
+
+    PLUGIN_DIR="${MOD_CONF}/mod_data/plugins/$1"
+
+    if [ -x "${PLUGIN_DIR}/uninstall.sh" ]; then
+        (cd "${PLUGIN_DIR}" && ./uninstall.sh) || exit 1
+    fi
+
+    sed -i "/plugins\/$1\//d" "${MOD_CONF}/mod_data/plugins.cfg" || exit 1
+    echo "FIRMWARE_RESTART" >/tmp/printer
+    exit 0
+fi
+
 get_origin_from_config() {
   local config_file="$1"
   local section="[update_manager $2]"
@@ -26,7 +44,7 @@ get_origin_from_config() {
   ' "$config_file"
 }
 
-if [ "$2" != "Enable" ] || grep -q "^\[update_manager $1\]" ${MOD_CONF}/moonraker.conf || grep -q "^\[update_manager $1\]" ${MOD_CONF}/mod_data/user.moonraker.conf || grep -q "^\[update_manager $1\]" ${MOD_CONF}/mod_data/extra_plugins.moonraker.conf; then
+if [ "$2" = "Enable" ] && { grep -q "^\[update_manager $1\]" ${MOD_CONF}/moonraker.conf || grep -q "^\[update_manager $1\]" ${MOD_CONF}/mod_data/user.moonraker.conf || grep -q "^\[update_manager $1\]" ${MOD_CONF}/mod_data/extra_plugins.moonraker.conf; }; then
     url=$(get_origin_from_config ${MOD_CONF}/moonraker.conf "$1")
     if [ "$url" == "" ]; then
         url=$(get_origin_from_config ${MOD_CONF}/mod_data/user.moonraker.conf "$1")
@@ -73,7 +91,7 @@ if [ "$2" != "Enable" ] || grep -q "^\[update_manager $1\]" ${MOD_CONF}/moonrake
     fi
 
     cd "${MOD_CONF}/mod_data/plugins/$1"
-    if [ "$2" == "Enable" ]; then
+    if [ "$2" = "Enable" ]; then
         if [ "${ZLANG}" != 'ru' ]; then
             echo "Enable plugin $1"
         else
@@ -88,14 +106,6 @@ if [ "$2" != "Enable" ] || grep -q "^\[update_manager $1\]" ${MOD_CONF}/moonrake
         fi
 
         [ -x "${MOD_CONF}/mod_data/plugins/$1/install.sh" ] && "${MOD_CONF}/mod_data/plugins/$1/install.sh"
-    else
-        if [ "${ZLANG}" != 'ru' ]; then
-            echo "Disable plugin $1"
-        else
-            echo "Выключаю плагин $1"
-        fi
-        sed -i "/plugins\/$1\//d" ${MOD_CONF}/mod_data/plugins.cfg
-        [ -x "${MOD_CONF}/mod_data/plugins/$1/uninstall.sh" ] && "${MOD_CONF}/mod_data/plugins/$1/uninstall.sh"
     fi
     echo "FIRMWARE_RESTART" >/tmp/printer
 else
