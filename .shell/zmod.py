@@ -397,18 +397,29 @@ class zmod:
                 raw_content = zip_ref.read(config_file).decode('utf-8', errors='ignore')
                 data = json.loads(raw_content)
 
-                bbox_all = data.get("bbox_all", None)
-                if not bbox_all or len(bbox_all) != 4:
-                    gcmd.respond_raw(f"ZEXCLUDE_MF: 'bbox_all' valid data not found in Metadata/plate_{plate_num}.json")
-                    return
-
-                x_min, y_min, x_max, y_max = float(bbox_all[0]), float(bbox_all[1]), float(bbox_all[2]), float(bbox_all[3])
                 if self.c5pro:
                     lo, hi = 0, 256
                 elif self.ad5x:
                     lo, hi = 0, 220
                 else:
                     lo, hi = -110, 110
+
+                first_min = data.get("first_layer_print_min")
+                first_max = data.get("first_layer_print_max")
+                if (isinstance(first_min, list) and len(first_min) == 2
+                        and isinstance(first_max, list) and len(first_max) == 2
+                        and all(type(v) in (int, float) for v in first_min + first_max)
+                        and lo <= first_min[0] < first_max[0] <= hi
+                        and lo <= first_min[1] < first_max[1] <= hi):
+                    x_min, y_min = first_min
+                    x_max, y_max = first_max
+                else:
+                    bbox_all = data.get("bbox_all")
+                    if not bbox_all or len(bbox_all) != 4:
+                        gcmd.respond_raw(f"ZEXCLUDE_MF: 'bbox_all' valid data not found in Metadata/plate_{plate_num}.json")
+                        return
+                    x_min, y_min, x_max, y_max = map(float, bbox_all)
+
                 if all(lo <= coord <= hi for coord in (x_min, y_min, x_max, y_max)):
                     exclude_cmd = (
                         f"_SET_FAST_KAMP "
