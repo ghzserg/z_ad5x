@@ -346,6 +346,23 @@ class zmod:
                 err = f"!! Ошибка распаковки архива 3MF: {str(e)}" if self.lang == 'ru' else f"!! 3MF unpack error: {str(e)}"
             raise gcmd.error(err)
 
+    def _set_kamp_from_header(self, stream):
+        # Заголовок OrcaSlicer расположен перед миниатюрами и списком объектов.
+        lo, hi = (0, 256) if self.c5pro else (0, 220) if self.ad5x else (-110, 110)
+        for line in stream.read(1024).split(b'\n')[:-1]:
+            if not line.startswith(b'; ZMOD_BOUNDS '):
+                continue
+            try:
+                x0, y0, x1, y1 = map(float, line.split()[2:])
+            except ValueError:
+                continue
+            if lo <= x0 < x1 <= hi and lo <= y0 < y1 <= hi:
+                self.gcode.run_script_from_command(
+                    f"_SET_FAST_KAMP X_START={x0:.4f} Y_START={y0:.4f} "
+                    f"X_END={x1:.4f} Y_END={y1:.4f} FROM=ZMOD_BOUNDS")
+                return True
+        return False
+
     # PLATE
     def cmd_ZEXCLUDE_MF(self, gcmd):
         filename = gcmd.get("FILENAME", None)
@@ -365,6 +382,12 @@ class zmod:
         try:
             with ZipFile(full_path, 'r') as zip_ref:
                 file_list = zip_ref.namelist()
+
+                plate_gcode = f'Metadata/plate_{plate_num}.gcode'
+                if plate_gcode in file_list:
+                    with zip_ref.open(plate_gcode) as stream:
+                        if self._set_kamp_from_header(stream):
+                            return
 
                 config_file = f'Metadata/plate_{plate_num}.json'
                 if config_file not in file_list:
@@ -477,6 +500,11 @@ class zmod:
         try:
             with open(full_path, 'r', encoding='utf-8', errors='ignore') as f:
                 gcmd.respond_raw(f"ZEXCLUDE: {full_path}")
+
+                if fast:
+                    if self._set_kamp_from_header(f.buffer):
+                        return
+                    f.seek(0)
 
                 max_lines = 3000
                 line_num = 0
