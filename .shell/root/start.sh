@@ -282,6 +282,28 @@ grep -q "PRETTY_NAME=\"${V1} -> ${V2}\"" /etc/os-release || sed -i "s|PRETTY_NAM
 
 mkdir -p ${DATA_GCODES}/tmp
 
+if [ -f /opt/config/mod_data/rem.conf ]; then
+    (
+        while IFS= read -r a; do
+            case "$a" in
+                /root/printer_data/config/mod_data/plugins/*|/opt/config/mod_data/plugins/*)
+                    name="${a##*/}"
+
+                    # Завершаем отключение плагина, если он остался в конфигурации
+                    if grep -Fq "plugins/$name/" /opt/config/mod_data/plugins.cfg; then
+                        if [ -x "$a/uninstall.sh" ]; then
+                            (cd "$a" && ./uninstall.sh) || exit 1
+                        fi
+                        sed -i "/plugins\/$name\//d" /opt/config/mod_data/plugins.cfg || exit 1
+                    fi
+                    ;;
+            esac
+
+            [ ! -d "$a" ] || rm -rf "$a" || exit 1
+        done </opt/config/mod_data/rem.conf
+    ) && rm -f /opt/config/mod_data/rem.conf
+fi
+
 KLIPPER=0
 if [ -f /usr/data/zmod/klipper/klippy/klippy.py ]; then
     start_klipper
@@ -290,14 +312,6 @@ fi
 
 # Очищаем данные о старых обновлениях
 sqlite3 /opt/config/mod_data/database/moonraker-sql.db "DELETE FROM namespace_store WHERE namespace = 'update_manager';"
-
-if [ -f /opt/config/mod_data/rem.conf ]; then
-    cat /opt/config/mod_data/rem.conf | while read a; 
-        do
-            [ -d "$a" ] && rm -rf "$a"
-        done
-    rm -f /opt/config/mod_data/rem.conf
-fi
 
 # Возвращаем HelixScreen
 [ -d /srv/helixscreen/ ] || mkdir -p /srv/helixscreen/
