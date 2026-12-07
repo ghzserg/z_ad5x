@@ -346,20 +346,25 @@ class zmod:
                 err = f"!! Ошибка распаковки архива 3MF: {str(e)}" if self.lang == 'ru' else f"!! 3MF unpack error: {str(e)}"
             raise gcmd.error(err)
 
+    def _set_kamp_bounds(self, coords, source):
+        if not isinstance(coords, (list, tuple)) or len(coords) != 4 or any(isinstance(v, bool) for v in coords):
+            return False
+        try:
+            x0, y0, x1, y1 = map(float, coords)
+        except (ValueError, TypeError, OverflowError):
+            return False
+        lo, hi = (0, 256) if self.c5pro else (0, 220) if self.ad5x else (-110, 110)
+        if not (lo <= x0 < x1 <= hi and lo <= y0 < y1 <= hi):
+            return False
+        self.gcode.run_script_from_command(
+            f"_SET_FAST_KAMP X_START={x0:.4f} Y_START={y0:.4f} "
+            f"X_END={x1:.4f} Y_END={y1:.4f} FROM={source}")
+        return True
+
     def _set_kamp_from_header(self, stream):
         # Заголовок OrcaSlicer расположен перед миниатюрами и списком объектов.
-        lo, hi = (0, 256) if self.c5pro else (0, 220) if self.ad5x else (-110, 110)
         for line in stream.read(1024).split(b'\n')[:-1]:
-            if not line.startswith(b'; ZMOD_BOUNDS '):
-                continue
-            try:
-                x0, y0, x1, y1 = map(float, line.split()[2:])
-            except ValueError:
-                continue
-            if lo <= x0 < x1 <= hi and lo <= y0 < y1 <= hi:
-                self.gcode.run_script_from_command(
-                    f"_SET_FAST_KAMP X_START={x0:.4f} Y_START={y0:.4f} "
-                    f"X_END={x1:.4f} Y_END={y1:.4f} FROM=ZMOD_BOUNDS")
+            if line.startswith(b'; ZMOD_BOUNDS ') and self._set_kamp_bounds(line.split()[2:], "ZMOD_BOUNDS"):
                 return True
         return False
 
@@ -383,60 +388,33 @@ class zmod:
             with ZipFile(full_path, 'r') as zip_ref:
                 file_list = zip_ref.namelist()
 
+                config_file = f'Metadata/plate_{plate_num}.json'
+                if config_file in file_list:
+                    try:
+                        data = json.loads(zip_ref.read(config_file))
+                    except ValueError:
+                        data = None
+                    if isinstance(data, dict):
+                        first_min = data.get("first_layer_print_min")
+                        first_max = data.get("first_layer_print_max")
+                        if (isinstance(first_min, list) and len(first_min) == 2
+                                and isinstance(first_max, list) and len(first_max) == 2
+                                and all(type(v) in (int, float) for v in first_min + first_max)
+                                and self._set_kamp_bounds(first_min + first_max, "ZEXCLUDE_MF")):
+                            return
+                        if self._set_kamp_bounds(data.get("bbox_all"), "ZEXCLUDE_MF"):
+                            return
+
                 plate_gcode = f'Metadata/plate_{plate_num}.gcode'
                 if plate_gcode in file_list:
                     with zip_ref.open(plate_gcode) as stream:
                         if self._set_kamp_from_header(stream):
                             return
-
-                config_file = f'Metadata/plate_{plate_num}.json'
-                if config_file not in file_list:
-                    gcmd.respond_raw(f"ZEXCLUDE_MF: Configuration file '{config_file}' not found inside 3MF")
-                    return
-
-                raw_content = zip_ref.read(config_file).decode('utf-8', errors='ignore')
-                data = json.loads(raw_content)
-
-                if self.c5pro:
-                    lo, hi = 0, 256
-                elif self.ad5x:
-                    lo, hi = 0, 220
-                else:
-                    lo, hi = -110, 110
-
-                first_min = data.get("first_layer_print_min")
-                first_max = data.get("first_layer_print_max")
-                if (isinstance(first_min, list) and len(first_min) == 2
-                        and isinstance(first_max, list) and len(first_max) == 2
-                        and all(type(v) in (int, float) for v in first_min + first_max)
-                        and lo <= first_min[0] < first_max[0] <= hi
-                        and lo <= first_min[1] < first_max[1] <= hi):
-                    x_min, y_min = first_min
-                    x_max, y_max = first_max
-                else:
-                    bbox_all = data.get("bbox_all")
-                    if not bbox_all or len(bbox_all) != 4:
-                        gcmd.respond_raw(f"ZEXCLUDE_MF: 'bbox_all' valid data not found in Metadata/plate_{plate_num}.json")
-                        return
-                    x_min, y_min, x_max, y_max = map(float, bbox_all)
-
-                if all(lo <= coord <= hi for coord in (x_min, y_min, x_max, y_max)):
-                    exclude_cmd = (
-                        f"_SET_FAST_KAMP "
-                        f"X_START={x_min:.4f} Y_START={y_min:.4f} "
-                        f"X_END={x_max:.4f} Y_END={y_max:.4f} "
-                        "FROM=ZEXCLUDE_MF"
-                    )
-                    self.gcode.run_script_from_command(exclude_cmd)
-                else:
-                    gcmd.respond_raw(f"!! ZEXCLUDE_MF: Update Orca Slicer >= 2.5.0 !!")
+                gcmd.respond_raw(f"ZEXCLUDE_MF: No valid bounds for plate {plate_num}")
 
         except FileNotFoundError:
             gcmd.respond_raw(f"ZEXCLUDE_MF: File not found: {full_path}")
             logging.error(f"ZEXCLUDE_MF: File not found: {full_path}")
-        except json.JSONDecodeError:
-            gcmd.respond_raw("ZEXCLUDE_MF: JSON decode error")
-            logging.error("ZEXCLUDE_MF: JSON decode error")
         except Exception as e:
             logging.exception("zexclude_mf_error")
             gcmd.respond_raw(f"ZEXCLUDE_MF: Unexpected error: {str(e)}")
