@@ -454,6 +454,17 @@ class zmod:
 
         self.gcode.run_script_from_command(f"SET_GCODE_OFFSET Z={zoffset:.4f} START={start} FROM=LOAD_ZOFFSET_NATIVE")
 
+    def _handle_zexclude_command_error(self, gcmd, e):
+        error_message = str(e)
+        gcmd.respond_raw(f"ZEXCLUDE: Error: {error_message}")
+        logging.error(f"ZEXCLUDE: Error: {error_message}")
+        try:
+            self.gcode.run_script_from_command(self.on_error_gcode.render())
+            gcmd.respond_raw("ZEXCLUDE: Error handler executed")
+        except Exception:
+            logging.exception("zexclude_error")
+            gcmd.respond_raw("ZEXCLUDE: Error handler failed")
+
     def cmd_ZEXCLUDE(self, gcmd):
         filename = gcmd.get("FILENAME", None)
         if not filename:
@@ -573,6 +584,10 @@ class zmod:
                         found = True
                 self._throttle_done("ZEXCLUDE scan")
 
+        except self.gcode.error as e:
+            self._handle_zexclude_command_error(gcmd, e)
+            gcmd.respond_raw("ZEXCLUDE: End")
+            return
         except FileNotFoundError:
             gcmd.respond_raw(f"ZEXCLUDE: File not found: {full_path}")
             logging.error(f"ZEXCLUDE: File not found: {full_path}")
@@ -606,15 +621,7 @@ class zmod:
                 self.gcode.run_script_from_command("_RESET_FAST_KAMP FROM=ZEXCLUDE")
                 gcmd.respond_raw("ZEXCLUDE: No objects found, fast KAMP reset")
         except self.gcode.error as e:
-            error_message = str(e)
-            gcmd.respond_raw(f"ZEXCLUDE: Error: {error_message}")
-            logging.error(f"ZEXCLUDE: Error: {error_message}")
-            try:
-                self.gcode.run_script_from_command(self.on_error_gcode.render())
-                gcmd.respond_raw("ZEXCLUDE: Error handler executed")
-            except Exception:
-                logging.exception("zexclude_error")
-                gcmd.respond_raw("ZEXCLUDE: Error handler failed")
+            self._handle_zexclude_command_error(gcmd, e)
         except Exception:
             logging.exception("zexclude_error")
             gcmd.respond_raw("ZEXCLUDE: Unexpected error during script execution")
