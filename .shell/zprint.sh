@@ -7,7 +7,12 @@
 source /usr/data/zmod/zmod/.shell/0.sh
 
 # Проверка аргументов в зависимости от команды
-if [ "$1" = "PRINT" ] || [ "$1" = "CLOSE" ]; then
+if [ "$1" = "ZOFFSET" ]; then
+    if [ $# -ne 2 ] || ! LC_ALL=C awk -v z="$2" 'BEGIN { exit !(z ~ /^-?[0-9]+([.][0-9]+)?$/ && z >= -5 && z <= 5) }'; then
+        echo "Use $0 ZOFFSET (-5..5)"
+        exit 1
+    fi
+elif [ "$1" = "PRINT" ] || [ "$1" = "CLOSE" ]; then
     if [ $# -ne 2 ]; then
         [ ${ZLANG} != 'ru' ] && echo "Use $0 PRINT FILE" || echo "Используйте $0 PRINT FILE"
         exit 1
@@ -67,7 +72,17 @@ else # C5PRO
     checkCode=$(cat ${FFCONFIG}/network.json | grep "lanModeCode"| cut  -d ":" -f2| awk '{print $1}' | sed 's|[",]||g')
 fi
 
-if [ "$1" == "CLOSE" ]; then
+if [ "$1" = "ZOFFSET" ]; then
+    ${CCURL} -m 2 -s \
+        http://$ip:8898/control \
+        -H 'Content-Type: application/json' \
+        -d "{\"serialNumber\":\"$serialNumber\",\"checkCode\":\"$checkCode\",\"payload\":{\"cmd\":\"printerCtl_cmd\",\"args\":{\"zAxisCompensation\":$2}}}" || \
+    if [ ${ZLANG} != 'ru' ]; then
+        echo "No response from printer at $ip. Printer setup required. On printer screen: 'Settings' -> 'WiFi icon' -> 'Network mode' -> toggle 'Local network only'"
+    else
+        echo "Нет ответа от принтера с IP $ip. Необходимо настроить принтер. На экране принтера: \"Настройки\" -> \"Иконка WiFi\" -> \"Сетевой режим\" -> включить ползунок \"Только локальные сети\""
+    fi
+elif [ "$1" == "CLOSE" ]; then
     ${CCURL} -m 60 -s \
         http://$ip:8898/control \
         -H 'Content-Type: application/json' \
