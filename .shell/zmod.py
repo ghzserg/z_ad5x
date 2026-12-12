@@ -6,6 +6,7 @@ import hashlib
 import threading
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+from urllib.error import URLError
 from zipfile import ZipFile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -40,8 +41,12 @@ class zmod:
 
         self.virtual_sdcard = None
         self.sdcard_dirname = ""
-        self._metascan_pending = False
+        self._metascan_pending = None
+        self._print_pending = None
 
+        self.gcode.register_command('_ZMOD_CHECK_PRINT_PREPARED', self.cmd_CHECK_PRINT_PREPARED)
+        self.gcode.register_command('_ZMOD_PRINT_PREPARED', self.cmd_PRINT_PREPARED)
+        self.gcode.register_command('_ZMOD_CANCEL_PREPARED', self.cmd_CANCEL_PREPARED)
         self.gcode.register_command('SAVE_SHAPER', self.cmd_SAVE_SHAPER)
         self.gcode.register_command('ZEXCLUDE', self.cmd_ZEXCLUDE)
         self.gcode.register_command('LOAD_ZOFFSET_NATIVE', self.cmd_LOAD_ZOFFSET_NATIVE)
@@ -52,11 +57,68 @@ class zmod:
             self.gcode.register_command('T0', lambda gcmd: None)
 
         self.printer.register_event_handler("klippy:ready", self._handle_ready)
+        self.printer.register_event_handler("klippy:shutdown", self._cancel_prepared_print)
+        self.printer.register_event_handler("klippy:disconnect", self._cancel_prepared_print)
 
     def _handle_ready(self):
         self.virtual_sdcard = self.printer.lookup_object('virtual_sdcard')
         self.sdcard_dirname = self.virtual_sdcard.sdcard_dirname
         self.reactor = self.printer.get_reactor()
+
+    def _check_print_idle(self):
+        if self.printer.get_state_message()[1] != 'ready':
+            raise self.gcode.error("Printer is not ready")
+        stats = self.printer.lookup_object('print_stats')
+        if self.virtual_sdcard.is_active() or stats.state in ('printing', 'paused'):
+            raise self.gcode.error("Printer is busy")
+
+    def cmd_CHECK_PRINT_PREPARED(self, gcmd):
+        if self._print_pending is not None or self._metascan_pending is not None:
+            raise gcmd.error("Print start already pending")
+        self._check_print_idle()
+
+    def cmd_PRINT_PREPARED(self, gcmd):
+        self.cmd_CHECK_PRINT_PREPARED(gcmd)
+        command = gcmd.get('COMMAND').upper()
+        parts = gcmd.get_raw_command_parameters().split(None, 1)
+        if len(parts) != 2 or parts[0].upper() != 'COMMAND=' + command:
+            raise gcmd.error("COMMAND must be the first parameter")
+        if command in ('SET_ZCOLOR', 'SDCARD_PRINT_FILE_MF'):
+            if not gcmd.get('FILENAME', ''):
+                raise gcmd.error("FILENAME is required")
+        elif command != 'RUN_SHELL_COMMAND' or gcmd.get('CMD', '') not in ('zprint', 'zsend'):
+            raise gcmd.error("Invalid prepared print command")
+
+        # Сохраняем исходные кавычки и параметры, не разбирая их повторно.
+        pending = (command + ' ' + parts[1],)
+        self._print_pending = pending
+        try:
+            self.reactor.register_callback(
+                lambda eventtime: self._run_prepared_print(eventtime, pending))
+        except Exception:
+            self._print_pending = None
+            raise
+
+    def _run_prepared_print(self, eventtime, pending):
+        # После ожидания мьютекса проверяем, что запуск не отменён и не заменён.
+        with self.gcode.get_mutex():
+            if self._print_pending is not pending:
+                return
+            try:
+                self._check_print_idle()
+                self.gcode.run_script_from_command(pending[0])
+            except self.printer.command_error as exc:
+                self.gcode.respond_raw(f"!! {exc}")
+            finally:
+                if self._print_pending is pending:
+                    self._print_pending = None
+
+    def _cancel_prepared_print(self):
+        self._print_pending = None
+        self._metascan_pending = None
+
+    def cmd_CANCEL_PREPARED(self, gcmd):
+        self._cancel_prepared_print()
 
     def _throttle_reset(self):
         """Начало долгой операции: отсчёт WORK_SLICE и счётчики начинаются заново."""
@@ -99,42 +161,56 @@ class zmod:
         encoded = quote(filename, safe="")
         url = "http://127.0.0.1:7125/server/files/metascan?filename=" + encoded
 
-        def _finish(eventtime, error):
-            try:
-                if error is not None:
-                    self.gcode.respond_raw(f"!! 3MF: Moonraker metascan failed: {error}")
+        pending = object()
+
+        def _finish(eventtime, error, offline):
+            with self.gcode.get_mutex():
+                if self._metascan_pending is not pending:
                     return
-                self.gcode.respond_info(
-                    f"3MF: Moonraker просканировал файл: {filename}" if self.lang == 'ru'
-                    else f"3MF: Moonraker finished scanning: {filename}")
-                if self.printer.get_state_message()[1] != 'ready':
-                    self.gcode.respond_raw("!! 3MF: Printer is not ready")
-                else:
-                    self.gcode.run_script(script)
-            except self.printer.command_error as exc:
-                self.gcode.respond_raw(f"!! 3MF: {exc}")
-            finally:
-                self._metascan_pending = False
+                try:
+                    if error is not None:
+                        self.gcode.respond_raw(f"!! 3MF: Moonraker metascan failed: {error}")
+                        return
+                    if offline:
+                        self.gcode.respond_info("3MF: Moonraker is offline, skipping metascan")
+                    else:
+                        self.gcode.respond_info(
+                            f"3MF: Moonraker просканировал файл: {filename}" if self.lang == 'ru'
+                            else f"3MF: Moonraker finished scanning: {filename}")
+                    self._check_print_idle()
+                    self.gcode.run_script_from_command(script)
+                except self.printer.command_error as exc:
+                    self.gcode.respond_raw(f"!! 3MF: {exc}")
+                finally:
+                    if self._metascan_pending is pending:
+                        self._metascan_pending = None
 
         def _worker():
             error = None
+            offline = False
             try:
                 req = Request(url, method="POST")
                 with urlopen(req, timeout=30):
                     pass
+            except URLError as exc:
+                # Выключенный Moonraker не должен мешать печати распакованного файла.
+                if isinstance(exc.reason, ConnectionRefusedError):
+                    offline = True
+                else:
+                    error = exc
             except Exception as exc:
                 error = exc
             self.reactor.register_async_callback(
-                lambda eventtime: _finish(eventtime, error))
+                lambda eventtime: _finish(eventtime, error, offline))
 
-        self._metascan_pending = True
+        self._metascan_pending = pending
         try:
             self.gcode.respond_info(
                 f"3MF: Отправка данных в Moonraker: {filename}" if self.lang == 'ru'
                 else f"3MF: Sending metascan request to Moonraker: {filename}")
             threading.Thread(target=_worker, daemon=True).start()
         except Exception:
-            self._metascan_pending = False
+            self._metascan_pending = None
             raise
 
     def _rel_path(self, fname):
