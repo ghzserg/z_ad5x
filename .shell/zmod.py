@@ -159,7 +159,7 @@ class zmod:
 
     def update_metadata_async(self, filename, script):
         encoded = quote(filename, safe="")
-        url = "http://127.0.0.1:7125/server/files/metascan?filename=" + encoded
+        url = "http://127.0.0.1:7125/server/files/metascan?force=false&filename=" + encoded
 
         pending = object()
 
