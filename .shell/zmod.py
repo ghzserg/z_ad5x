@@ -49,7 +49,6 @@ class zmod:
         self.sdcard_dirname = ""
         self._metascan_pending = None
         self._print_pending = None
-        self._md5_checked = None
 
         self.gcode.register_command('_ZMOD_CHECK_PRINT_PREPARED', self.cmd_CHECK_PRINT_PREPARED)
         self.gcode.register_command('_ZMOD_PRINT_PREPARED', self.cmd_PRINT_PREPARED)
@@ -108,7 +107,6 @@ class zmod:
                 lambda eventtime: self._run_prepared_print(eventtime, pending))
         except Exception:
             self._print_pending = None
-            self._md5_checked = None
             raise
 
     def _run_prepared_print(self, eventtime, pending):
@@ -120,7 +118,6 @@ class zmod:
                 self._check_print_idle()
                 self.gcode.run_script_from_command(pending[0])
             except self.printer.command_error as exc:
-                self._md5_checked = None
                 self.gcode.respond_raw(f"!! {exc}")
             finally:
                 if self._print_pending is pending:
@@ -129,7 +126,6 @@ class zmod:
     def _cancel_prepared_print(self):
         self._print_pending = None
         self._metascan_pending = None
-        self._md5_checked = None
 
     def cmd_CANCEL_PREPARED(self, gcmd):
         self._cancel_prepared_print()
@@ -165,16 +161,12 @@ class zmod:
 
     def cmd_CHECK_MD5(self, gcmd):
         filename = gcmd.get('FILENAME', None)
-        # Результат предварительной проверки используется один раз, только
-        # для того же неизменённого файла, а не по глобальному check_md5.
-        prechecked = self._md5_checked if filename is None else None
-        self._md5_checked = None
-        precheck = filename is not None
         if filename is None:
             filename = self.virtual_sdcard.file_path()
         filename = filename or ''
         if 'unzip/' in filename or '3mf_print/' in filename:
             return
+        self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=0")
         delete = gcmd.get('DELETE', 'False').lower() == 'true'
         ru = self.lang == 'ru'
         error = None
@@ -198,15 +190,6 @@ class zmod:
                 if not stat.S_ISREG(info.st_mode):
                     raise OSError("Not a regular file")
                 identity = self._md5_identity(filename, info)
-                if identity == prechecked:
-                    if identity != self._md5_identity(filename, os.stat(filename)):
-                        raise OSError("File changed during MD5 check")
-                    self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
-                    message = self.md5_messages["cached"] or (
-                        "Проверка MD5 {filename} уже выполнена. Повторная проверка не требуется." if ru
-                        else "MD5 check already completed for {filename}. No repeated check needed.")
-                    gcmd.respond_raw("info " + message.replace("{filename}", filename))
-                    return
                 message = self.md5_messages["started"] or (
                     "Запущена проверка MD5 {filename}" if ru else "Started MD5 check {filename}")
                 gcmd.respond_raw("info " + message.replace("{filename}", filename))
@@ -303,8 +286,6 @@ class zmod:
                 self.gcode.run_script_from_command("CANCEL_PRINT")
             raise gcmd.error(error)
         self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
-        if precheck:
-            self._md5_checked = identity
 
     # PLATE
     def cmd_SDCARD_PRINT_FILE_MF(self, gcmd):
