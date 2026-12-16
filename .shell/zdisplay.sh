@@ -55,6 +55,10 @@ display_off()
         killall -9 firmwareExe
         killall helix-watchdog helix-screen helix-splash rivet
         sleep 1
+        if [ ${C5PRO} -eq 1 ] && [ -f "${MOD_CONF}/mod_data/filament_colors.backup.json" ]; then
+            mv -f "${MOD_CONF}/mod_data/filament_colors.backup.json" "${FFCONFIG}/filament.json"
+            sync
+        fi
         if grep -q "guppy = 1" /opt/config/mod_data/variables.cfg || grep -q "helix = 1" /opt/config/mod_data/variables.cfg || grep -q "rivet = 1" /opt/config/mod_data/variables.cfg; then
             /usr/data/zmod/zmod/.shell/zguppy.sh up
         else
