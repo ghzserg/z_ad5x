@@ -7,7 +7,20 @@ unset LD_PRELOAD
 
 source /usr/data/zmod/zmod/.shell/0.sh
 
-[ ${C5PRO} -eq 1 ] && source /usr/data/zmod/zmod/.shell/patch_c5pro.sh
+if [ ${C5PRO} -eq 1 ]; then
+    # До запуска firmwareExe временно ограничиваем индексы родной палитрой.
+    filament="${FFCONFIG}/filament.json"
+    backup="${MOD_CONF}/mod_data/filament_colors.backup.json"
+    pattern='("ex[0-3]_filament_color"[[:space:]]*:[[:space:]]*)(2[4-9]|[3-9][0-9]|[1-9][0-9]{2,})([[:space:]]*[,}]|[[:space:]]*$)'
+    if grep -Eq "$pattern" "$filament"; then
+        [ -f "$backup" ] || cp -p "$filament" "$backup"
+        sync
+        sed -i -r "s/$pattern/\123\3/g" "$filament"
+    fi
+    grep -q '^display_off = 1$' "${MOD_CONF}/mod_data/variables.cfg" || rm -f "$backup"
+    sync
+    source /usr/data/zmod/zmod/.shell/patch_c5pro.sh
+fi
 [ ${AD5X} -eq 1 ]  && source /usr/data/zmod/zmod/.shell/patch_ad5x.sh
 
 CHECH_ARCH=`uname -m`
