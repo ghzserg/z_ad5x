@@ -1,5 +1,6 @@
 # (C) 2024-2026 ghzserg https://github.com/ghzserg/zmod
 import os
+import stat
 import logging
 import json
 import hashlib
@@ -33,6 +34,10 @@ class zmod:
         self.ad5x = config.getboolean('ad5x', False)
         self.c5pro = config.getboolean('c5pro', False)
         self.screen = config.getboolean('screen', True)
+        self.md5_messages = {
+            key: config.get("md5_" + key, "")
+            for key in ("missing", "verified", "mismatch", "deleted", "failed", "unsupported")
+        }
 
         self.gcode = self.printer.lookup_object('gcode')
         gcode_macro = self.printer.load_object(config, 'gcode_macro')
@@ -43,6 +48,7 @@ class zmod:
         self.sdcard_dirname = ""
         self._metascan_pending = None
         self._print_pending = None
+        self._md5_checked = None
 
         self.gcode.register_command('_ZMOD_CHECK_PRINT_PREPARED', self.cmd_CHECK_PRINT_PREPARED)
         self.gcode.register_command('_ZMOD_PRINT_PREPARED', self.cmd_PRINT_PREPARED)
@@ -64,6 +70,10 @@ class zmod:
         self.virtual_sdcard = self.printer.lookup_object('virtual_sdcard')
         self.sdcard_dirname = self.virtual_sdcard.sdcard_dirname
         self.reactor = self.printer.get_reactor()
+        # При обновлении могут ещё присутствовать старые переведённые конфиги.
+        if self.printer.lookup_object('gcode_macro CHECK_MD5', None) is not None:
+            self.gcode.register_command('CHECK_MD5', None)
+        self.gcode.register_command('CHECK_MD5', self.cmd_CHECK_MD5)
 
     def _check_print_idle(self):
         if self.printer.get_state_message()[1] != 'ready':
@@ -97,6 +107,7 @@ class zmod:
                 lambda eventtime: self._run_prepared_print(eventtime, pending))
         except Exception:
             self._print_pending = None
+            self._md5_checked = None
             raise
 
     def _run_prepared_print(self, eventtime, pending):
@@ -108,6 +119,7 @@ class zmod:
                 self._check_print_idle()
                 self.gcode.run_script_from_command(pending[0])
             except self.printer.command_error as exc:
+                self._md5_checked = None
                 self.gcode.respond_raw(f"!! {exc}")
             finally:
                 if self._print_pending is pending:
@@ -116,6 +128,7 @@ class zmod:
     def _cancel_prepared_print(self):
         self._print_pending = None
         self._metascan_pending = None
+        self._md5_checked = None
 
     def cmd_CANCEL_PREPARED(self, gcmd):
         self._cancel_prepared_print()
@@ -143,6 +156,126 @@ class zmod:
         total = self.reactor.monotonic() - self._throttle_start
         logging.info("zmod throttle [%s]: %d yields, %.2f s in yields, %.2f s total",
                      label, self._throttle_yields, self._throttle_spent, total)
+
+    @staticmethod
+    def _md5_identity(filename, info):
+        return (os.path.realpath(filename), info.st_dev, info.st_ino,
+                info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+    def cmd_CHECK_MD5(self, gcmd):
+        filename = gcmd.get('FILENAME', None)
+        # Результат предварительной проверки используется один раз, только
+        # для того же неизменённого файла, а не по глобальному check_md5.
+        prechecked = self._md5_checked if filename is None else None
+        self._md5_checked = None
+        precheck = filename is not None
+        if filename is None:
+            filename = self.virtual_sdcard.file_path()
+        filename = filename or ''
+        if 'unzip/' in filename or '3mf_print/' in filename:
+            return
+        delete = gcmd.get('DELETE', 'False').lower() == 'true'
+        ru = self.lang == 'ru'
+        error = None
+        digest = hashlib.md5()
+        expected = b''
+        unsupported = set()
+        commands = self.gcode.gcode_handlers
+        # В старом AD5M G17/G18/G19 — макросы, лишь сообщающие об ошибке,
+        # а не реальные обработчики выбора плоскости.
+        if self.printer.lookup_object('gcode_macro _G17', None) is not None:
+            commands = commands.keys() - {"G17", "G18", "G19"}
+        self._throttle_reset()
+        try:
+            if not filename:
+                raise OSError("Filename not specified")
+            filename = self._3mf_path(filename)
+            # Не открываем специальные файлы с блокировкой реактора.
+            with open(filename, 'rb', opener=lambda path, flags:
+                      os.open(path, flags | os.O_NONBLOCK)) as source:
+                info = os.fstat(source.fileno())
+                if not stat.S_ISREG(info.st_mode):
+                    raise OSError("Not a regular file")
+                identity = self._md5_identity(filename, info)
+                if identity == prechecked:
+                    if identity != self._md5_identity(filename, os.stat(filename)):
+                        raise OSError("File changed during MD5 check")
+                    self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
+                    return
+                for line in iter(lambda: source.readline(UNPACK_CHUNK), b''):
+                    continued = len(line) == UNPACK_CHUNK and not line.endswith(b'\n')
+                    if b'; MD5' in line:
+                        if continued:
+                            raise ValueError("Invalid long MD5 line")
+                        fields = line.split(b':')
+                        if len(fields) > 1:
+                            expected = (expected + fields[1].replace(b' ', b'').replace(b'\r', b'').rstrip(b'\n'))[:33]
+                    if not line.startswith(b'; MD5:'):
+                        digest.update(line)
+                    command = line.split(b';', 1)[0].strip().upper()
+                    match = re.match(rb'(?:N\s*\d+\s*)?(G(?:17|18|19|2|3))(?![0-9.])', command)
+                    if match:
+                        name = match.group(1).decode('ascii')
+                        if name not in commands:
+                            unsupported.add(name)
+                    self._throttle()
+                    # Даже повреждённая строка или длинный комментарий не
+                    # должны целиком попадать в RAM Python.
+                    while continued:
+                        tail = line[-4:]
+                        line = source.readline(UNPACK_CHUNK)
+                        if b'; MD5' in tail + line:
+                            raise ValueError("Invalid long MD5 line")
+                        digest.update(line)
+                        self._throttle()
+                        continued = len(line) == UNPACK_CHUNK and not line.endswith(b'\n')
+                if (identity != self._md5_identity(filename, os.fstat(source.fileno()))
+                        or identity != self._md5_identity(filename, os.stat(filename))):
+                    raise OSError("File changed during MD5 check")
+            if not expected:
+                message = self.md5_messages["missing"] or (
+                    "Файл {filename} не содержит MD5. Включите MD5 в Orca." if ru
+                    else "File {filename} has no MD5 checksum. Enable it in Orca.")
+                gcmd.respond_raw("!! " + message.replace("{filename}", filename))
+            elif digest.hexdigest().encode('ascii') != expected:
+                message = self.md5_messages["mismatch"] or (
+                    "MD5 файла {filename} не совпадает." if ru else "File {filename} MD5 mismatch.")
+                error = message.replace("{filename}", filename)
+                if delete:
+                    os.unlink(filename)
+                    translated = self.md5_messages["deleted"]
+                    if translated:
+                        error = translated.replace("{filename}", filename)
+                    else:
+                        error += " Файл удалён." if ru else " File deleted."
+            else:
+                message = self.md5_messages["verified"] or (
+                    "MD5 файла {filename} совпадает." if ru
+                    else "File {filename} verified successfully. MD5 checksum matches.")
+                gcmd.respond_info(message.replace("{filename}", filename))
+            if unsupported:
+                names = ', '.join(sorted(unsupported))
+                message = self.md5_messages["unsupported"] or (
+                    "Неподдерживаемые команды: {commands}. Проверьте настройки дуг и Z-Hop в Orca." if ru
+                    else "Unsupported commands: {commands}. Check arc approximation and Z-Hop settings in Orca.")
+                gcmd.respond_raw("!! " + message.replace("{commands}", names))
+        except (OSError, ValueError) as exc:
+            logging.exception("zmod MD5: %s", filename)
+            message = self.md5_messages["failed"]
+            error = f"{message} {exc}" if message else (
+                f"Ошибка проверки MD5: {exc}" if ru else f"MD5 check failed: {exc}")
+        finally:
+            self._throttle_done("MD5")
+        if error:
+            gcmd.respond_raw("!! " + error)
+            try:
+                self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=0")
+            finally:
+                self.gcode.run_script_from_command("CANCEL_PRINT")
+            raise gcmd.error(error)
+        self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
+        if precheck:
+            self._md5_checked = identity
 
     # PLATE
     def cmd_SDCARD_PRINT_FILE_MF(self, gcmd):
