@@ -331,7 +331,7 @@ class VirtualSD:
                 if cmd[1:].isdigit():
                     self.print_channel = int(cmd[1:])
                     if self.print_channel != self.load_channel:
-                        # zmod 1.14
+                        # zmod 1.15
                         try:
                             self.gcode.run_script("M400")
                             self.change_filament = True
