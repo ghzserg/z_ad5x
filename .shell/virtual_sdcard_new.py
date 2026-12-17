@@ -331,14 +331,18 @@ class VirtualSD:
                 if cmd[1:].isdigit():
                     self.print_channel = int(cmd[1:])
                     if self.print_channel != self.load_channel:
-                        self.gcode.run_script("M400")
-                        self.change_filament = True
-                        # zmod 1.14
+                        # zmod 1.15
                         try:
+                            self.gcode.run_script("M400")
+                            self.change_filament = True
                             self.gcode.run_script(f"_A_CHANGE_FILAMENT CHANNEL={self.print_channel} RESTORE_POSITION=1 RESTORE_TEMP=1")
+                            self.gcode.check_cancel()
                         except Exception as e:
-                            logging.exception("virtual_sdcard change filament")
                             self.change_filament = False
+                            # CANCEL_PRINT выполнится после выхода из SD.
+                            if isinstance(e, self.gcode.error) and self.gcode.cancel_requested:
+                                break
+                            logging.exception("virtual_sdcard change filament")
                             self.gcode.respond_raw(f"!! Filament change error T{self.print_channel}: {e}")
                             if not self.must_pause_work:
                                 self.printer.lookup_object('pause_resume').send_pause_command()
@@ -347,16 +351,24 @@ class VirtualSD:
                         while True:
                             if not self.change_filament:
                                 break
-                            if self.must_pause_work or self.work_timer is None:
+                            if self.must_pause_work or self.work_timer is None or self.gcode.cancel_requested:
                                 break
                             self.reactor.pause(self.reactor.monotonic() + 0.5)
+                        # Файл мог быть закрыт CANCEL_PRINT во время ожидания.
+                        if self.gcode.cancel_requested or self.current_file is None:
+                            break
                     self.load_channel = self.print_channel
                     self.change_filament = False
                     self.file_position = self.next_file_position
                     continue
             try:
                 self.gcode.run_script(line)
+                if self.gcode.cancel_requested:
+                    self.gcode.check_cancel()
             except self.gcode.error as e:
+                # Не запускаем on_error_gcode при штатном CANCEL.
+                if self.gcode.cancel_requested:
+                    break
                 error_message = str(e)
                 try:
                     self.gcode.run_script(self.on_error_gcode.render())
