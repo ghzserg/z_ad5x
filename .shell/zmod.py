@@ -164,7 +164,7 @@ class zmod:
         if filename is None:
             filename = self.virtual_sdcard.file_path()
         filename = filename or ''
-        if 'unzip/' in filename or '3mf_print/' in filename:
+        if 'unzip/' in filename:
             return
         self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=0")
         delete = gcmd.get('DELETE', 'False').lower() == 'true'
@@ -322,6 +322,7 @@ class zmod:
                             else f"3MF: Moonraker finished scanning: {filename}")
                     self._check_print_idle()
                     self.gcode.run_script_from_command(script)
+                    self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
                 except self.printer.command_error as exc:
                     self.gcode.respond_raw(f"!! 3MF: {exc}")
                 finally:
