@@ -321,8 +321,8 @@ class zmod:
                             f"3MF: Moonraker просканировал файл: {filename}" if self.lang == 'ru'
                             else f"3MF: Moonraker finished scanning: {filename}")
                     self._check_print_idle()
-                    self.gcode.run_script_from_command(script)
                     self.gcode.run_script_from_command("SAVE_VARIABLE VARIABLE=check_md5 VALUE=1")
+                    self.gcode.run_script_from_command(script)
                 except self.printer.command_error as exc:
                     self.gcode.respond_raw(f"!! 3MF: {exc}")
                 finally:
