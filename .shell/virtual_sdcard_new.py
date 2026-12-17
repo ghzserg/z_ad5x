@@ -355,7 +355,7 @@ class VirtualSD:
                                 break
                             self.reactor.pause(self.reactor.monotonic() + 0.5)
                         # Файл мог быть закрыт CANCEL_PRINT во время ожидания.
-                        if self.must_pause_work or self.current_file is None:
+                        if self.gcode.cancel_requested or self.current_file is None:
                             break
                     self.load_channel = self.print_channel
                     self.change_filament = False
