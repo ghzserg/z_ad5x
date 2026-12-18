@@ -424,6 +424,7 @@ EOF
     check_link ${MOD_CONF}/mod/base_display_off.cfg /usr/data/zmod/zmod/translate/${ZLANG}/base_display_off.cfg
     check_link ${MOD_CONF}/mod/client.cfg /usr/data/zmod/zmod/translate/${ZLANG}/base_client.cfg
     check_link ${MOD_CONF}/mod/base_klippernew.cfg /usr/data/zmod/zmod/translate/${ZLANG}/base_klippernew.cfg
+    check_link ${MOD_CONF}/mod/base_klipperstock.cfg /usr/data/zmod/zmod/translate/${ZLANG}/base_klipperstock.cfg
 
     [ -f ${MOD_CONF}/.theme/custom.css ] || cp -a /usr/data/zmod/zmod/.shell/.theme ${MOD_CONF}/mod_data/
     check_link ${MOD_CONF}/.theme mod_data/.theme
@@ -962,6 +963,16 @@ stepper: stepper_x, stepper_y, stepper_z
             NEED_REBOOT=1
             sed -i '/^\[include \.\/mod\/klippernew\.cfg\]$/d' ${PRINTER_CFG}
         fi
+    fi
+
+    if [ ${AD5M} -eq 0 ] && ! grep -q "klippernew = 1" ${MOD_CONF}/mod_data/variables.cfg; then
+        if ! grep -q '^\[include ./mod/base_klipperstock.cfg\]' ${PRINTER_CFG}; then
+            [ ${C5PRO} -eq 0 ] && sed -i '/\[include printer\.base\.cfg\]/a [include ./mod/base_klipperstock.cfg]' ${PRINTER_CFG}
+            [ ${C5PRO} -eq 1 ] && sed -i '/\[include printer\.motor\.cfg\]/a [include ./mod/base_klipperstock.cfg]' ${PRINTER_CFG}
+            NEED_REBOOT=1
+        fi
+    else
+        grep -q '^\[include ./mod/base_klipperstock.cfg\]' ${PRINTER_CFG} && sed -i '\|^\[include ./mod/base_klipperstock.cfg\]$|d' ${PRINTER_CFG} && NEED_REBOOT=1
     fi
 
     if [ ${AD5M} -eq 1 ]; then
