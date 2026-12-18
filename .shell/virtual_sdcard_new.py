@@ -351,7 +351,7 @@ class VirtualSD:
                         while True:
                             if not self.change_filament:
                                 break
-                            if self.must_pause_work or self.work_timer is None or self.gcode.cancel_requested:
+                            if self.must_pause_work or self.work_timer is None:
                                 break
                             self.reactor.pause(self.reactor.monotonic() + 0.5)
                         # Файл мог быть закрыт CANCEL_PRINT во время ожидания.
@@ -363,8 +363,6 @@ class VirtualSD:
                     continue
             try:
                 self.gcode.run_script(line)
-                if self.gcode.cancel_requested:
-                    self.gcode.check_cancel()
             except self.gcode.error as e:
                 # Не запускаем on_error_gcode при штатном CANCEL.
                 if self.gcode.cancel_requested:
