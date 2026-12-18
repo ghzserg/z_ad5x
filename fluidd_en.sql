@@ -901,24 +901,6 @@ INSERT INTO "main"."namespace_store" ("namespace", "key", "value") VALUES ('flui
             "visible": true
         },
         {
-            "alias": "RESUME_MOTION_SENSOR",
-            "categoryId": "944c031b-feef-4b75-badf-21c30508fb24",
-            "color": "#008800",
-            "disabledWhilePrinting": false,
-            "name": "resume_motion_sensor",
-            "order": 17,
-            "visible": true
-        },
-        {
-            "alias": "",
-            "categoryId": "944c031b-feef-4b75-badf-21c30508fb24",
-            "color": "#008800",
-            "disabledWhilePrinting": false,
-            "name": "global",
-            "order": 18,
-            "visible": true
-        },
-        {
             "alias": "",
             "categoryId": "944c031b-feef-4b75-badf-21c30508fb24",
             "color": "#008800",
