@@ -62,6 +62,9 @@ class zmod:
         if self.ff5m:
             self.gcode.register_command('T0', lambda gcmd: None)
 
+        # Объект для панели макросов, без повторной регистрации команды CANCEL.
+        self.printer.add_object('gcode_macro CANCEL', self)
+
         self.printer.register_event_handler("klippy:ready", self._handle_ready)
         self.printer.register_event_handler("klippy:shutdown", self._cancel_prepared_print)
         self.printer.register_event_handler("klippy:disconnect", self._cancel_prepared_print)
@@ -76,6 +79,9 @@ class zmod:
         self.gcode.register_command('CHECK_MD5', self.cmd_CHECK_MD5)
         if 'CANCEL' not in self.gcode.ready_gcode_handlers:
             self.gcode.register_command('CANCEL', self.cmd_CANCEL)
+
+    def get_status(self, eventtime):
+        return {}
 
     def cmd_CANCEL(self, gcmd):
         command = "SAVE_ZMOD_DATA KLIPPER_C5=1" if self.c5pro else "UPDATE_MCU FORCE=new"
