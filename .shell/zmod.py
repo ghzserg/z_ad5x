@@ -74,6 +74,15 @@ class zmod:
         if self.printer.lookup_object('gcode_macro CHECK_MD5', None) is not None:
             self.gcode.register_command('CHECK_MD5', None)
         self.gcode.register_command('CHECK_MD5', self.cmd_CHECK_MD5)
+        if 'CANCEL' not in self.gcode.ready_gcode_handlers:
+            self.gcode.register_command('CANCEL', self.cmd_CANCEL)
+
+    def cmd_CANCEL(self, gcmd):
+        command = "SAVE_ZMOD_DATA KLIPPER_C5=1" if self.c5pro else "UPDATE_MCU FORCE=new"
+        if self.lang == 'ru':
+            gcmd.respond_info(f"Используйте {command} для перехода на новый Klipper и использования CANCEL.")
+        else:
+            gcmd.respond_info(f"Use {command} to switch to the new Klipper and enable CANCEL.")
 
     def _check_print_idle(self):
         if self.printer.get_state_message()[1] != 'ready':
