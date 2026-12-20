@@ -3,11 +3,14 @@
 # Copyright (C) 2018  Kevin O'Connor <kevin@koconnor.net>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import os, logging, io
+import os, logging, io, re
 
 
-# zmod 1.1
+# zmod 1.2
 VALID_GCODE_EXTS = ['gcode', 'g', 'gco','gx']
+_FEATURE_RE = re.compile(
+    r'^[ \t]*;[ \t]*(?:FEATURE|TYPE|structure)[ \t]*:[ \t]*([^;\r\n]*)',
+    re.IGNORECASE)
 
 class VirtualSD:
     def __init__(self, config):
@@ -19,6 +22,7 @@ class VirtualSD:
         self.sdcard_dirname = os.path.normpath(os.path.expanduser(sd))
         self.current_file = None
         self.file_position = self.file_size = 0
+        self.feature = ""
         # Print Stat Tracking
         self.print_stats = self.printer.load_object(config, 'print_stats')
         # Work timer
@@ -93,6 +97,7 @@ class VirtualSD:
             'is_active': self.is_active(),
             'file_position': self.file_position,
             'file_size': self.file_size,
+            'feature': self.feature,
         }
     def file_path(self):
         if self.current_file:
@@ -123,6 +128,7 @@ class VirtualSD:
             self.current_file = None
             self.print_stats.note_cancel()
         self.file_position = self.file_size = 0.
+        self.feature = ""
     # G-Code commands
     def cmd_error(self, gcmd):
         raise gcmd.error("SD write not supported")
@@ -132,6 +138,7 @@ class VirtualSD:
             self.current_file.close()
             self.current_file = None
         self.file_position = self.file_size = 0.
+        self.feature = ""
         self.print_stats.reset()
         self.printer.send_event("virtual_sdcard:reset_file")
     cmd_SDCARD_RESET_FILE_help = "Clears a loaded SD File. Stops the print "\
@@ -205,6 +212,7 @@ class VirtualSD:
             raise gcmd.error("SD busy")
         pos = gcmd.get_int('S', minval=0)
         self.file_position = pos
+        self.feature = ""
     def cmd_M27(self, gcmd):
         # Report SD print status
         if self.current_file is None:
@@ -226,6 +234,7 @@ class VirtualSD:
             self.current_file.seek(self.file_position)
         except:
             logging.exception("virtual_sdcard seek")
+            self.feature = ""
             self.work_timer = None
             return self.reactor.NEVER
         self.print_stats.note_start()
@@ -240,11 +249,13 @@ class VirtualSD:
                     data = self.current_file.read(8192)
                 except:
                     logging.exception("virtual_sdcard read")
+                    self.feature = ""
                     break
                 if not data:
                     # End of file
                     self.current_file.close()
                     self.current_file = None
+                    self.feature = ""
                     logging.info("Finished SD card print")
                     self.gcode.respond_raw("Done printing file")
                     break
@@ -261,11 +272,16 @@ class VirtualSD:
             # Dispatch command
             self.cmd_from_sd = True
             line = lines.pop()
+            if line.lstrip().startswith(';'):
+                match = _FEATURE_RE.match(line)
+                if match is not None:
+                    self.feature = match.group(1).strip()
             next_file_position = self.file_position + len(line.encode()) + 1
             self.next_file_position = next_file_position
             try:
                 self.gcode.run_script(line)
             except self.gcode.error as e:
+                self.feature = ""
                 error_message = str(e)
                 try:
                     self.gcode.run_script(self.on_error_gcode.render())
@@ -274,11 +290,13 @@ class VirtualSD:
                 break
             except:
                 logging.exception("virtual_sdcard dispatch")
+                self.feature = ""
                 break
             self.cmd_from_sd = False
             self.file_position = self.next_file_position
             # Do we need to skip around?
             if self.next_file_position != next_file_position:
+                self.feature = ""
                 try:
                     self.current_file.seek(self.file_position)
                 except:
