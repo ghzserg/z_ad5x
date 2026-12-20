@@ -3,9 +3,12 @@
 # Copyright (C) 2018-2024  Kevin O'Connor <kevin@koconnor.net>
 #
 # This file may be distributed under the terms of the GNU GPLv3 license.
-import os, sys, logging, io
+import os, sys, logging, io, re
 
 VALID_GCODE_EXTS = ['gcode', 'g', 'gco', 'gx']
+_FEATURE_RE = re.compile(
+    r'^[ \t]*;[ \t]*(?:FEATURE|TYPE|structure)[ \t]*:[ \t]*([^;\r\n]*)',
+    re.IGNORECASE)
 GCODE_YIELD_TIME = 0.050
 
 DEFAULT_ERROR_GCODE = """
@@ -22,6 +25,7 @@ class VirtualSD:
         self.sdcard_dirname = os.path.normpath(os.path.expanduser(sd))
         self.current_file = None
         self.file_position = self.file_size = 0
+        self.feature = ""
         # Print Stat Tracking
         self.print_stats = self.printer.load_object(config, 'print_stats')
         # Work timer
@@ -123,6 +127,7 @@ class VirtualSD:
             'is_active': self.is_active(),
             'file_position': self.file_position,
             'file_size': self.file_size,
+            'feature': self.feature,
             'channel': self.print_channel,
             'refuelling': self.change_filament,
         }
@@ -156,6 +161,7 @@ class VirtualSD:
             self.change_filament = False
             self.print_stats.note_cancel()
         self.file_position = self.file_size = 0
+        self.feature = ""
     # G-Code commands
     def cmd_error(self, gcmd):
         raise gcmd.error("SD write not supported")
@@ -165,6 +171,7 @@ class VirtualSD:
             self.current_file.close()
             self.current_file = None
         self.file_position = self.file_size = 0
+        self.feature = ""
         self.print_stats.reset()
         self.printer.send_event("virtual_sdcard:reset_file")
     cmd_SDCARD_RESET_FILE_help = "Clears a loaded SD File. Stops the print "\
@@ -258,6 +265,7 @@ class VirtualSD:
             raise gcmd.error("SD busy")
         pos = gcmd.get_int('S', minval=0)
         self.file_position = pos
+        self.feature = ""
     def cmd_M27(self, gcmd):
         # Report SD print status
         if self.current_file is None:
@@ -279,6 +287,7 @@ class VirtualSD:
             self.current_file.seek(self.file_position)
         except:
             logging.exception("virtual_sdcard seek")
+            self.feature = ""
             self.work_timer = None
             return self.reactor.NEVER
         self.print_stats.note_start()
@@ -294,11 +303,13 @@ class VirtualSD:
                     data = self.current_file.read(8192)
                 except:
                     logging.exception("virtual_sdcard read")
+                    self.feature = ""
                     break
                 if not data:
                     # End of file
                     self.current_file.close()
                     self.current_file = None
+                    self.feature = ""
                     logging.info("Finished SD card print")
                     self.gcode.respond_raw("Done printing file")
                     break
@@ -317,6 +328,10 @@ class VirtualSD:
             # Dispatch command
             self.cmd_from_sd = True
             line = lines.pop()
+            if line.lstrip().startswith(';'):
+                match = _FEATURE_RE.match(line)
+                if match is not None:
+                    self.feature = match.group(1).strip()
             if sys.version_info.major >= 3:
                 next_file_position = self.file_position + len(line.encode()) + 1
             else:
@@ -331,13 +346,14 @@ class VirtualSD:
                 if cmd[1:].isdigit():
                     self.print_channel = int(cmd[1:])
                     if self.print_channel != self.load_channel:
-                        # zmod 1.15
+                        # zmod 1.16
                         try:
                             self.gcode.run_script("M400")
                             self.change_filament = True
                             self.gcode.run_script(f"_A_CHANGE_FILAMENT CHANNEL={self.print_channel} RESTORE_POSITION=1 RESTORE_TEMP=1")
                             self.gcode.check_cancel()
                         except Exception as e:
+                            self.feature = ""
                             self.change_filament = False
                             # CANCEL_PRINT выполнится после выхода из SD.
                             if isinstance(e, self.gcode.error) and self.gcode.cancel_requested:
@@ -364,6 +380,7 @@ class VirtualSD:
             try:
                 self.gcode.run_script(line)
             except self.gcode.error as e:
+                self.feature = ""
                 # Не запускаем on_error_gcode при штатном CANCEL.
                 if self.gcode.cancel_requested:
                     break
@@ -375,11 +392,13 @@ class VirtualSD:
                 break
             except:
                 logging.exception("virtual_sdcard dispatch")
+                self.feature = ""
                 break
             self.cmd_from_sd = False
             self.file_position = self.next_file_position
             # Do we need to skip around?
             if self.next_file_position != next_file_position:
+                self.feature = ""
                 try:
                     self.current_file.seek(self.file_position)
                 except:
