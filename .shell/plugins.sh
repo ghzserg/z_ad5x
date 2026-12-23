@@ -83,9 +83,9 @@ if [ "$2" = "Enable" ] && { grep -q "^\[update_manager $1\]" ${MOD_CONF}/moonrak
 
     if [ "$2" = "Enable" ] && ! [ -f "${MOD_CONF}/mod_data/plugins/$1/$1.cfg" ] && ! [ -f "${MOD_CONF}/mod_data/plugins/$1/${ZLANG}/$1.cfg" ]; then
         if [ "${ZLANG}" != 'ru' ]; then
-            echo "Plugin $1 not found in mod_data/plugins/$1/$1.cfg and mod_data/plugins/$1/${ZLANG}/$1.cfg"
+            echo "Plugin $1 not found in mod_data/plugins/$1/$1.cfg and mod_data/plugins/$1/${ZLANG}/$1.cfg. Open the plugin manager using the PLUGINS command."
         else
-            echo "Основной файл плагина $1 не найден в mod_data/plugins/$1/$1.cfg и mod_data/plugins/$1/${ZLANG}/$1.cfg"
+            echo "Основной файл плагина $1 не найден в mod_data/plugins/$1/$1.cfg и mod_data/plugins/$1/${ZLANG}/$1.cfg. Вызовите менеджер плагинов командой PLUGINS."
         fi
         exit 1
     fi
@@ -110,8 +110,8 @@ if [ "$2" = "Enable" ] && { grep -q "^\[update_manager $1\]" ${MOD_CONF}/moonrak
     echo "FIRMWARE_RESTART" >/tmp/printer
 else
     if [ "${ZLANG}" != 'ru' ]; then
-        echo "Plugin $1 not found in moonraker.conf, mod_data/extra_plugins.moonraker.conf, mod_data/user.moonraker.conf"
+        echo "Plugin $1 not found in moonraker.conf, mod_data/extra_plugins.moonraker.conf, mod_data/user.moonraker.conf. Open the plugin manager using the PLUGINS command."
     else
-        echo "Плагин $1 не найден в файлах moonraker.conf, mod_data/extra_plugins.moonraker.conf, mod_data/user.moonraker.conf"
+        echo "Плагин $1 не найден в файлах moonraker.conf, mod_data/extra_plugins.moonraker.conf, mod_data/user.moonraker.conf. Вызовите менеджер плагинов командой PLUGINS."
     fi
 fi
