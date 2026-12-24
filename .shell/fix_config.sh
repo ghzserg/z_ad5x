@@ -965,11 +965,6 @@ stepper: stepper_x, stepper_y, stepper_z
     fi
 
     if [ ${AD5M} -eq 1 ]; then
-        if ! { head -n 2 ${PRINTER_CFG} | tail -n 1 | grep -qE '^\[include \.\/mod\/klipper(11|new)\.cfg\]$'; }; then
-            sed -i '\|\[include \./mod/klipper11\.cfg\]|d' "${PRINTER_CFG}"
-            sed -i '\|\[include \./mod/klippernew\.cfg\]|d' "${PRINTER_CFG}"
-            NEED_REBOOT=1
-        fi
         if grep -q "klippernew = 1" ${MOD_CONF}/mod_data/variables.cfg; then
             grep -q '^\[include ./mod/klipper11.cfg\]' ${PRINTER_CFG} && sed -i '/^\[include \.\/mod\/klipper11\.cfg\]$/d' ${PRINTER_CFG} && NEED_REBOOT=1
         else
@@ -1011,7 +1006,41 @@ stepper: stepper_x, stepper_y, stepper_z
         echo >> "$PRINTER_BASE"
         NEED_REBOOT=1
     fi
-    awk 'NF {last = NR} {lines[NR] = $0} END {for (i=1; i<=last; i++) print lines[i]}' ${PRINTER_CFG} >${PRINTER_CFG}.save
+    # Исправляем порядок include только при его нарушении
+    awk '
+        NF {last = NR}
+        {lines[NR] = $0}
+        /^[[:space:]]*\[include[[:space:]]+/ {
+            if (/^[[:space:]]*\[include[[:space:]]+printer\.(override|base|macro|motor)\.cfg[[:space:]]*\]/) rank = 1
+            else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod\/klipper(11|new)\.cfg[[:space:]]*\]/) rank = 2
+            else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod\/(mod|display_off)\.cfg[[:space:]]*\]/) rank = 3
+            else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod\/(motion_sensor|switch_sensor|switch_sensor_display_off)\.cfg[[:space:]]*\]/) rank = 4
+            else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod_data\/plugins\.cfg[[:space:]]*\]/) rank = 5
+            else if (/^[[:space:]]*\[include[[:space:]]+\.\/mod_data\/user\.cfg[[:space:]]*\]/) rank = 6
+            else rank = 0
+
+            if (rank == 1) anchor = NR
+            if (rank >= 1 && rank <= 4) {
+                if (rank < previous_core || (rank == 2 && last_include != anchor)) fix_core = 1
+                previous_core = rank
+            }
+            if (previous == 6 || (previous == 5 && rank != 6)) fix_tail = 1
+            previous = rank
+            last_include = NR
+
+            if (rank >= 2) {
+                managed[NR] = rank
+                includes[rank] = includes[rank] $0 "\n"
+            }
+        }
+        END {
+            for (i=1; i<=last; i++) {
+                rank = managed[i]
+                if (!(fix_core && anchor && rank >= 2 && rank <= 4) && !(fix_tail && rank >= 5)) print lines[i]
+                if (fix_core && i == anchor) printf "%s%s%s", includes[2], includes[3], includes[4]
+                if (fix_tail && i == last_include) printf "%s%s", includes[5], includes[6]
+            }
+        }' ${PRINTER_CFG} >${PRINTER_CFG}.save
     if ! diff ${PRINTER_CFG} ${PRINTER_CFG}.save; then
         mv ${PRINTER_CFG}.save ${PRINTER_CFG}
         NEED_REBOOT=1
