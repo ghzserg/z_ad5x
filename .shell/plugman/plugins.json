@@ -51,7 +51,7 @@
     "var_off": ["helix"],
     "check_files": ["rivet", "S80rivet"],
     "incompatible": [],
-    "printers": ["FF5M"]
+    "printers": ["FF5M", "AD5X"]
   },
   "spaghetti": {
     "type": "web",
