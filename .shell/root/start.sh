@@ -335,11 +335,11 @@ if ! [ -f /srv/guppyscreen/release_info.json ]; then
     fi
 fi
 
-# Возвращаем Rivet (https://github.com/lDOCI/rivet) - только AD5M
-if [ ${AD5M} -eq 1 ]; then
+# Возвращаем Rivet (https://github.com/lDOCI/rivet)
+if [ ${AD5M} -eq 1 ] || [ ${AD5X} -eq 1 ]; then
     [ -d /srv/rivet/ ] || mkdir -p /srv/rivet/
     if ! [ -f /srv/rivet/release_info.json ]; then
-        echo '{"project_name":"rivet","project_owner":"lDOCI","version":"v0.0.1","asset_name":"rivet-ad5m.zip"}' >/srv/rivet/release_info.json
+        echo '{"project_name":"rivet","project_owner":"lDOCI","version":"v0.0.1","asset_name":"rivet-ff.zip"}' >/srv/rivet/release_info.json
     fi
 fi
 
