@@ -101,5 +101,10 @@
     "url": "https://github.com/mlengle/telegram_notify.git", "branch": "main",
     "incompatible": [],
     "printers": ["FF5M"]
+  },
+  "vds_sync": {
+    "url": "https://github.com/EdenNelson/vds-sync.git", "branch": "main",
+    "incompatible": [],
+    "printers": ["C5PRO"]
   }
 }
